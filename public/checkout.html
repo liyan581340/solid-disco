@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MercadoPago Transparent Checkout</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        max-width: 680px;
+        margin: 2rem auto;
+        padding: 0 1rem;
+      }
+      .field {
+        margin-bottom: 0.75rem;
+      }
+      label {
+        display: block;
+        margin-bottom: 0.35rem;
+      }
+      input,
+      select,
+      button,
+      .mp-field {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 0.65rem;
+      }
+      .mp-field {
+        border: 1px solid #ccc;
+      }
+      button {
+        cursor: pointer;
+      }
+      #result {
+        margin-top: 1rem;
+        white-space: pre-wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Transparent Checkout (Credit Card)</h1>
+    <form id="payment-form">
+      <div class="field">
+        <label for="transactionAmount">Amount</label>
+        <input id="transactionAmount" value="100" type="number" min="1" step="0.01" required />
+      </div>
+      <div class="field">
+        <label for="description">Description</label>
+        <input id="description" value="Order payment" required />
+      </div>
+      <div class="field">
+        <label for="form-cardholderName">Cardholder Name</label>
+        <input id="form-cardholderName" required />
+      </div>
+      <div class="field">
+        <label for="form-cardholderEmail">Cardholder Email</label>
+        <input id="form-cardholderEmail" type="email" required />
+      </div>
+      <div class="field">
+        <label for="form-cardNumber">Card Number</label>
+        <div id="form-cardNumber" class="mp-field"></div>
+      </div>
+      <div class="field">
+        <label for="form-expirationDate">Expiration Date</label>
+        <div id="form-expirationDate" class="mp-field"></div>
+      </div>
+      <div class="field">
+        <label for="form-securityCode">Security Code</label>
+        <div id="form-securityCode" class="mp-field"></div>
+      </div>
+      <div class="field">
+        <label for="form-identificationType">Identification Type</label>
+        <select id="form-identificationType"></select>
+      </div>
+      <div class="field">
+        <label for="form-identificationNumber">Identification Number</label>
+        <input id="form-identificationNumber" required />
+      </div>
+      <div class="field">
+        <label for="form-issuer">Issuer</label>
+        <select id="form-issuer"></select>
+      </div>
+      <div class="field">
+        <label for="form-installments">Installments</label>
+        <select id="form-installments"></select>
+      </div>
+      <button type="submit" id="submit-button">Pay</button>
+    </form>
+    <pre id="result"></pre>
+
+    <script src="https://sdk.mercadopago.com/js/v2"></script>
+    <script>
+      const result = document.getElementById('result');
+      const submitButton = document.getElementById('submit-button');
+
+      function setResult(content) {
+        result.textContent = typeof content === 'string' ? content : JSON.stringify(content, null, 2);
+      }
+
+      async function bootstrap() {
+        const configRes = await fetch('/api/config');
+        const config = await configRes.json();
+
+        if (!config.publicKey) {
+          setResult('Missing MP_PUBLIC_KEY in server environment.');
+          submitButton.disabled = true;
+          return;
+        }
+
+        const mp = new MercadoPago(config.publicKey, { locale: 'en-US' });
+        const cardForm = mp.cardForm({
+          amount: document.getElementById('transactionAmount').value,
+          iframe: true,
+          form: {
+            id: 'payment-form',
+            cardholderName: { id: 'form-cardholderName' },
+            cardholderEmail: { id: 'form-cardholderEmail' },
+            cardNumber: { id: 'form-cardNumber' },
+            expirationDate: { id: 'form-expirationDate' },
+            securityCode: { id: 'form-securityCode' },
+            installments: { id: 'form-installments' },
+            identificationType: { id: 'form-identificationType' },
+            identificationNumber: { id: 'form-identificationNumber' },
+            issuer: { id: 'form-issuer' },
+          },
+          callbacks: {
+            onFormMounted: function onFormMounted(error) {
+              if (error) setResult(error.message || 'Unable to mount card form');
+            },
+            onSubmit: async function onSubmit(event) {
+              event.preventDefault();
+              submitButton.disabled = true;
+              setResult('Creating payment...');
+
+              const formData = cardForm.getCardFormData();
+              try {
+                const response = await fetch('/api/payments', {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'x-idempotency-key': crypto.randomUUID(),
+                  },
+                  body: JSON.stringify({
+                    token: formData.token,
+                    issuer_id: formData.issuerId,
+                    payment_method_id: formData.paymentMethodId,
+                    transaction_amount: Number(document.getElementById('transactionAmount').value),
+                    installments: Number(formData.installments),
+                    description: document.getElementById('description').value,
+                    payer: {
+                      email: formData.cardholderEmail,
+                      identification: {
+                        type: formData.identificationType,
+                        number: formData.identificationNumber,
+                      },
+                    },
+                  }),
+                });
+
+                const payload = await response.json();
+                setResult(payload);
+              } catch (error) {
+                setResult(error.message || 'Payment request failed');
+              } finally {
+                submitButton.disabled = false;
+              }
+            },
+            onFetching: function onFetching(resource) {
+              setResult('Fetching ' + resource + '...');
+            },
+          },
+        });
+
+        document.getElementById('transactionAmount').addEventListener('change', function (event) {
+          cardForm.update({ amount: event.target.value });
+        });
+      }
+
+      bootstrap().catch((error) => setResult(error.message));
+    </script>
+  </body>
+</html>
