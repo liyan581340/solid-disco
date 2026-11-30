@@ -1,0 +1,23 @@
+{
+  "name": "solid-disco",
+  "version": "1.0.0",
+  "description": "Node.js MercadoPago transparent checkout sample",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "http://localhost:26831/liyan581340/solid-disco"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
+    "mercadopago": "^3.6.2"
+  }
+}
